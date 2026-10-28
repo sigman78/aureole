@@ -2,6 +2,8 @@
 
 **Real-time studies in particle light — 2.4 million GPU-generated grains, HDR glitter, bloom and depth of field.**
 
+**[Open the live demo](https://sigman78.github.io/aureole/)** — runs directly in your browser.
+
 Three interactive studies in particle light, inspired by the supplied Foundation opening references. Built with plain JavaScript, Three.js, custom GLSL and Vite. All artwork is rendered live; the screenshots below show actual demo output.
 
 ![Aureole Current scene: flowing gold, crimson and jade particles with bright glints and defocused bokeh](docs/screenshots/current.png)
@@ -18,6 +20,8 @@ Actual WebGL output from the demo, with the default desktop particle count and e
 </details>
 
 ## Run
+
+The compiled demo is published to [GitHub Pages](https://sigman78.github.io/aureole/). Pushes to `main` automatically build and deploy it through [the deployment workflow](.github/workflows/deploy-pages.yml).
 
 ```sh
 git clone https://github.com/sigman78/aureole.git

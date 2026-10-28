@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 export async function loadSculpture() {
-  const gltf=await new GLTFLoader().loadAsync('/models/dragon.glb');
+  const gltf=await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/dragon.glb`);
   gltf.scene.updateMatrixWorld(true);
   let mesh;
   gltf.scene.traverse(object=>{if(object.isMesh&&!mesh)mesh=object;});
