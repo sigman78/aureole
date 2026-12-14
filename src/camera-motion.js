@@ -35,6 +35,8 @@ export class CameraMotion {
     this.camera.copy(this.baseCamera);
     this.camera.position.addScaledVector(this.aim.copy(this.offset).applyQuaternion(this.baseCamera.quaternion),1);
     this.aim.copy(this.aimOffset).applyQuaternion(this.baseCamera.quaternion).add(this.controls.target);
+    // As the camera descends through Crown, follow the opposite lip.
+    if(scene===4)this.aim.y+=.58*(1-THREE.MathUtils.smoothstep(this.controls.getDistance(),1,5));
     this.camera.lookAt(this.aim);this.camera.updateMatrixWorld();
   }
 }

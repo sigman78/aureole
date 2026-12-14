@@ -2,6 +2,7 @@ import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { mkdir, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 
 const server=await createServer({server:{host:'127.0.0.1',port:5174,strictPort:true}});
 await server.listen();
@@ -26,7 +27,8 @@ try {
     return {userAgent:navigator.userAgent,gpu:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)};
   });
   const profiles=[];
-  for(let i=0;i<3;i++){
+  assert.equal(await page.locator('[data-scene]').count(),5);
+  for(let i=0;i<5;i++){
     await page.locator(`[data-scene="${i}"]`).click();
     await page.waitForFunction(i=>window.aureole.state.scene===i&&window.aureole.state.transition===1,i);
     await page.waitForTimeout(1800);
@@ -68,6 +70,47 @@ try {
   await slider('glint',4);await page.waitForTimeout(100);const glitter=await page.locator('#stage').screenshot();
   assert.notDeepEqual(matte,glitter,'Glint control changes the rendered image');
   await page.locator('#reset').click();await page.locator('#close-settings').click();
+  // Compare at identical simulation times with the jitter and camera disabled.
+  // A single contact must still affect the field after the pointer leaves.
+  await page.locator('#antialias').evaluate(el=>el.click());
+  for(const [key,name,y] of [['4','Slipface',.42],['5','Crown',.7]]){
+    await page.keyboard.press(key);
+    assert.equal((await snapshot()).scene,Number(key)-1);
+    assert.equal(await page.locator('#scene-title').textContent(),name);
+    assert(await page.locator('#assemble').evaluate(el=>el.hidden));
+    const frame=async()=>{
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+      const png=await page.screenshot({style:'#notice,#restore{visibility:hidden!important}'});
+      return createHash('sha256').update(png).digest('hex');
+    };
+    await page.keyboard.press('h');
+    await page.locator('#reset').evaluate(el=>el.click());
+    const start=await frame();
+    await page.evaluate(()=>window.aureole.step(55));
+    const unperturbed=await frame();
+    assert.notDeepEqual(start,unperturbed,name+' moves with simulation time');
+    await page.evaluate(y=>{
+      document.querySelector('#reset').click();
+      const stage=document.querySelector('#stage'),pause=document.querySelector('#pause');
+      pause.click();
+      stage.dispatchEvent(new PointerEvent('pointermove',{clientX:innerWidth/2,clientY:innerHeight*y}));
+      stage.dispatchEvent(new PointerEvent('pointerleave'));
+      pause.click();
+      window.aureole.step(55);
+    },y);
+    const disturbed=await frame();
+    assert.notDeepEqual(disturbed,unperturbed,name+' responds to a brush');
+    assert.deepEqual(await frame(),disturbed,name+' holds still while paused');
+    await slider('glint',0);
+    assert.notDeepEqual(await frame(),disturbed,name+' has specular reflections');
+    await page.locator('#reset').evaluate(el=>el.click());
+    assert.deepEqual(await frame(),start,name+' resets the view and clears disturbances');
+    await page.keyboard.press('h');
+    const [saved]=await Promise.all([page.waitForEvent('download'),page.locator('#capture').click()]);
+    assert.equal(saved.suggestedFilename(),'aureole-'+name.toLowerCase()+'.png');
+  }
+  await page.locator('#antialias').evaluate(el=>el.click());
+  await page.keyboard.press('2');
   await page.locator('#cinema').click();assert(await page.locator('#restore').isVisible());
   await page.keyboard.press('h');assert(await page.locator('#interface').isVisible());
   const downloadPromise=page.waitForEvent('download');await page.locator('#capture').click();
@@ -93,6 +136,13 @@ try {
   const quiet=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
   await quiet.goto('http://127.0.0.1:5174');await quiet.waitForFunction(()=>window.aureole?.state.ready);
   assert(await quiet.evaluate(()=>window.aureole.state.paused&&!window.aureole.state.cameraMotion&&window.aureole.state.count===1200000),'Mobile starts in balanced detail and honors reduced motion');
+  for(const i of [3,4]){
+    await quiet.locator(`[data-scene="${i}"]`).click();
+    assert.equal(await quiet.evaluate(()=>window.aureole.state.scene),i);
+    assert(await quiet.evaluate(()=>Array.from(document.querySelectorAll('[data-scene]')).every(el=>
+      el.getBoundingClientRect().right<=innerWidth&&el.scrollWidth<=el.clientWidth)),'Scene labels fit on mobile');
+    await quiet.screenshot({path:`artifacts/mobile-${i}.png`});
+  }
   await quiet.evaluate(()=>document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
   await quiet.getByText('The light needs a little help.').waitFor();
   await quiet.close();

@@ -5,7 +5,7 @@ web
 ## Purpose
 A real-time particle showcase inspired by the supplied Foundation opening screenshots.
 ## Capabilities
-Three scenes: flowing particles, solid/particle interaction, and geometric fractal lattice construction. Lighting, bloom, sparkle and depth effects are core requirements.
+Five scenes explore flowing particles, solid/particle interaction, geometric fractal lattice construction, cascading sand and a hollow fountain. Lighting, bloom, sparkle and depth effects are core requirements.
 ## Stack
 Confirmed by user: vanilla JavaScript, Three.js and Vite. No deployment target specified.
 ## Evidence

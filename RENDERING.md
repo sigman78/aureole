@@ -2,7 +2,7 @@
 
 ## Status
 
-First runnable version implemented with Three.js/WebGL 2, three procedural scenes, GLSL particle motion and glints, HDR bloom, particle bokeh, locally served fonts, live controls and browser smoke tests. See README.md for launch instructions and limitations. Three generated scene comps and exact prompt sidecars are retained locally and excluded from Git: `01-current.png`, `02-relic.png`, and `03-continuum.png`. Impeccable is explicitly excluded from further work; its local metadata is ignored by Git and imposes no approval gates.
+Five procedural studies run in Three.js/WebGL 2 with GLSL particle motion and glints, HDR bloom, particle bokeh, locally served fonts, live controls and browser smoke tests. See README.md for launch instructions and limitations. Generated composition sketches and their prompts stay local. Impeccable is explicitly excluded from further work. Its local metadata is ignored by Git and imposes no approval gates.
 
 ## Reference observations
 
@@ -12,11 +12,21 @@ First runnable version implemented with Three.js/WebGL 2, three procedural scene
 - 015814: granular geometric lattice, luminous intersections, pronounced foreground bokeh.
 - 015858: surface dissolving into gold grains, pale solid highlights and teal rim light.
 
-## Planned scenes
+## Scenes
 
 Current: moving, braided three-dimensional particle ribbons, pointer disturbance and camera orbit. Inner flow gives each grain a speed that varies smoothly across its lane (shear layers that slide past one another) and adds a fine turbulence scale. Both turbulence scales drift downstream at about the grains' own speed, so eddies travel with the stream instead of standing still. Grains are not clustered into visible strands; that variant was tried and read as threads rather than currents. The braid's twist and the ribbon's vertical wave previously travelled upstream while grains moved downstream, which read as spiralling churn; both now travel downstream at 75% of grain speed, so grains ride the shape along the stream with only a slow residual spiral.
 Relic: the locally served Stanford dragon with metallic shading and surface-sampled particle assembly/dissolution. The earlier knot comp remains a visual reference; model attribution and license are in public/models/.
 Continuum: recursive tetrahedral edges sampled with grains; progressive formation and breakup.
+
+### Slipface and Crown
+
+Both scenes use the same GPU seeds, optical flake pass, HDR compositing and controls as the first three studies. The sand vertex shader in `src/sand.js` samples a surface in motion. Closely packed flakes share a local slope with a small independent tilt. As they separate, their own rotating normals dominate. The key, cool rim and overhead light produce highlights that follow the viewing angle. A small subset of polished grains puts fine glints between the larger optical flakes.
+
+Slipface evaluates the ridge at the current time until a grain reaches the edge. After release, the grain retains the shape and color of its source patch at the release time. Gravity accelerates it downwards. Varying the contribution of each stream approximates changes in flow rate.
+
+Crown uses a circular emitter. Two counter-traveling waves set the launch speed for each parabola. Their overlap throws a higher spray. A pointer contact can also lift grains already rising to the rim. Grains on the descending side remember the disturbance at turnover.
+
+Pointer picking samples the mean crest in world space. A short history of contacts drives pairs of traveling waves in simulation time. This is an analytic approximation with no grain collisions or persistent sand bed. The [design brief](docs/slipface-and-crown.md) describes the intended motion. The renderer uses no generated artwork.
 
 ## Physical glitter approximation
 

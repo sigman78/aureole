@@ -4,18 +4,22 @@
 
 **[Open the live demo](https://sigman78.github.io/aureole/)** — runs directly in your browser.
 
-Three interactive studies in particle light, inspired by the supplied Foundation opening references. Built with plain JavaScript, Three.js, custom GLSL and Vite. All artwork is rendered live; the screenshots below show actual demo output.
+Five interactive studies in particle light, inspired by the supplied Foundation opening references. Built with plain JavaScript, Three.js, custom GLSL and Vite. All artwork is rendered live. The screenshots below show actual demo output.
 
 ![Aureole Current scene: flowing gold, crimson and jade particles with bright glints and defocused bokeh](docs/screenshots/current.png)
 
 Actual WebGL output from the demo, with the default desktop particle count and effects enabled.
 
 <details>
-<summary>More scenes: Relic and Continuum</summary>
+<summary>More scenes including Slipface and Crown</summary>
 
 ![Relic: a metallic dragon emerging from a cloud of particles](docs/screenshots/relic.png)
 
 ![Continuum: a recursive geometric lattice made of luminous particles](docs/screenshots/continuum.png)
+
+![Slipface with gold and jade sand pouring from a crimson ridge](docs/screenshots/slipface.png)
+
+![Crown with a traveling crest around a hollow fountain](docs/screenshots/crown.png)
 
 </details>
 
@@ -45,8 +49,10 @@ The smoke test starts its own Vite server on port 5174 and reuses installed Micr
 - **Current:** braided particle streams, three-dimensional turbulence, foreground bokeh and pointer repulsion.
 - **Relic:** Stanford dragon with particles sampled from its actual surface. Assembly reveals the solid while particles converge onto it; dispersal removes the solid and sends flakes into a wake.
 - **Continuum:** recursive tetrahedral lattice made from granular edges, with assembly/dispersal and slow rotation.
+- **Slipface** follows a dune as its edge gives way. Sweep the pointer along the ridge or tap it to release a cascade.
+- **Crown** sends two surges around a hollow sand fountain. Brush or tap the rim to start a wave, then zoom through the opening for a view from inside.
 
-Drag to orbit; scroll or pinch to zoom; move the pointer through the field to disturb it. Use **1 / 2 / 3** to select scenes, **Space** to pause, **H** to hide/show the interface, and **Escape** to close controls or leave cinema view. Native focused buttons retain their Space-key behavior.
+Drag to orbit, scroll or pinch to zoom, and move the pointer through the field to disturb it. Use **1–5** to select scenes, **Space** to pause, **H** to hide/show the interface, and **Escape** to close controls or leave cinema view. Native focused buttons retain their Space-key behavior.
 
 The sliders control grain stabilization, bloom, exposure, depth softness, focus distance, flake roughness, glint strength, Relic glitter density, Current inner flow, key-light position, turbulence, time scale and assembly. Assembly is available in Relic and Continuum. The assemble/disperse button animates the transition while running and applies immediately while paused. Automatic journey cycles scenes every 22 seconds. Save frame exports the artwork without interface chrome.
 

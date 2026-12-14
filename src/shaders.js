@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { sandMotion } from './sand.js';
 // World-space normals + light/view half vectors produce coherent glints.
 // This is a finite-flake approximation, not a stochastic microfacet BRDF port.
-export const particleVertex = /* glsl */`
+const grainFunctions = /* glsl */`
   uniform float uTime, uTurbulence, uAssembly, uFocus, uAperture, uRoughness;
   uniform float uGlint, uPixelRatio, uPalette, uDensity, uPointerStrength, uInnerFlow;
-  uniform vec3 uWeights, uLight, uPointer;
+  uniform int uStudy;
+  uniform vec3 uLight, uPointer;
   uniform sampler2D uSurface;
   uniform float uTriangles;
   varying vec3 vRadiance;
@@ -57,7 +59,10 @@ export const particleVertex = /* glsl */`
     // Finite flake response; cap only extreme subpixel impulses for stability.
     return min(distribution*nl,10.);
   }
+`;
+const originalMotion = /* glsl */`
   void main(){
+    vec3 uWeights=uStudy==0?vec3(1,0,0):(uStudy==1?vec3(0,1,0):vec3(0,0,1));
     uint id=uint(gl_VertexID)+4217u;
     vec4 aSeed=seed(id),shapeSeed=seed(id+104729u);
     bool bokehFlake=gl_VertexID<12000;
@@ -138,17 +143,40 @@ export const particleVertex = /* glsl */`
     vRadiance*=opticalGain*(uWeights.x*.85+uWeights.y*mix(attachedGain,.65,release)+uWeights.z*.5);
     // Grains that have settled onto the solid hand over to its glint BRDF.
     vRadiance*=mix(1.,smoothstep(0.,.25,release),uWeights.y);
+    splat(world,aSeed,bokehFlake);
+  }
+`;
+
+const grainSplat = /* glsl */`
+  void splat(vec4 world,vec4 aSeed,bool bokehFlake){
     vec4 mv=viewMatrix*world;
     float distanceToCamera=max(-mv.z,.1);
     // Circle-of-confusion diameter in pixels, with energy conserved as it expands.
     float core=(bokehFlake?(1.4+pow(aSeed.w,6.)*3.5):(.7+aSeed.w*.6))*uPixelRatio*14./distanceToCamera;
-    float coc=abs(distanceToCamera-uFocus)/distanceToCamera*uAperture*70.*uPixelRatio;
+    float focusDistance=uFocus;
+    if(uStudy==4){
+      // Rack focus to the opposite wall of the fountain as we enter it.
+      focusDistance-=10.*(1.-smoothstep(2.,11.,length(cameraPosition)))*uFocus/15.;
+    }
+    float coc=abs(distanceToCamera-focusDistance)/distanceToCamera*uAperture*70.*uPixelRatio;
+    if(uStudy>=3){
+      coc*=bokehFlake?.32:.16;
+      if(bokehFlake)core=min(core,2.6*uPixelRatio);
+      // Avoid an overexposed wall while passing through the near curtain.
+      vRadiance*=smoothstep(.3,3.,distanceToCamera);
+    }
     // Only a bounded population gets large aperture splats. Fine grains use
     // a compact footprint and fade out of focus to contain overdraw.
     // Sparse flakes skip temporal AA and are very bright, so a ~1 px sprite would
     // cover 1, 2 or 4 pixels as it moves and its energy would blink, then pulse
     // through bloom. A 4 px minimum footprint keeps the integrated energy steady.
     float diameter=clamp(sqrt(core*core+coc*coc),bokehFlake?4.*uPixelRatio:1.,bokehFlake?48.:2.5*uPixelRatio);
+    // Fast sand crosses several pixels per frame. Spread bright glints over
+    // more samples so crossing a pixel boundary doesn't pulse the bloom.
+    if(uStudy>=3&&!bokehFlake){
+      float intensity=max(vRadiance.r,max(vRadiance.g,vRadiance.b));
+      diameter=max(diameter,2.1+1.7*smoothstep(.35,3.,intensity));
+    }
     vEnergy=core*core/(diameter*diameter);
     if(!bokehFlake)vEnergy/=1.+coc*.3;
     vBlur=clamp(coc/5.,0.,1.);
@@ -156,6 +184,9 @@ export const particleVertex = /* glsl */`
     gl_Position=projectionMatrix*mv;
   }
 `;
+
+export const particleVertex=grainFunctions+grainSplat+originalMotion;
+export const sandVertex=grainFunctions+grainSplat+sandMotion;
 
 export const particleFragment = /* glsl */`
   varying vec3 vRadiance;

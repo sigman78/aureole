@@ -8,7 +8,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { loadSculpture, surfaceAtlas, makeParticles } from './geometry.js';
-import { particleVertex, particleFragment, finishShader, patchMetal, dissolveShadowMaterial } from './shaders.js';
+import { particleVertex, sandVertex, particleFragment, finishShader, patchMetal, dissolveShadowMaterial } from './shaders.js';
+import { SandDisturbances } from './sand.js';
 import { GpuTimer } from './gpu-timer.js';
 import { DepthOfFieldPass } from './depth-of-field.js';
 import { CameraMotion } from './camera-motion.js';
@@ -20,13 +21,21 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const mobile = matchMedia('(max-width: 800px)').matches;
 const defaults = { stabilization:.65, bloom:1.4, exposure:1.3, focus:.7, turbulence:.55, speed:.6, assembly:.82, roughness:.28, glint:2.2, light:-4, focal:15, glitter:6, innerFlow:.7 };
 const state = { ...defaults, antialias:true, cameraMotion:!reducedMotion.matches, scene:0, time:0, paused:reducedMotion.matches, tour:false, palette:0, count:mobile?1200000:2400000, drawnParticles:0, gpuMs:null, frames:0, fps:0, transition:1, target:0, assemblyTarget:null, ready:false };
-const titles = ['The current','The relic','Continuum'];
-const descriptions = ['A river of light, finding its own way.','Between what remains and what becomes.','A simple rule. An infinite becoming.'];
+const studies = [
+  {id:'current',title:'The current',description:'A river of light, finding its own way.'},
+  {id:'relic',title:'The relic',description:'Between what remains and what becomes.',assembly:true},
+  {id:'continuum',title:'Continuum',description:'A simple rule. An infinite becoming.',assembly:true},
+  {id:'slipface',title:'Slipface',description:'A dune gives way, one grain at a time.',eye:[0,4.8,15.1],gesture:'Sweep the ridge to release sand'},
+  {id:'crown',title:'Crown',description:'A hollow ring of rising sand.',eye:[0,7.4,13],gesture:'Brush the rim to send a wave'}
+];
+const disturbances=new SandDisturbances();
+// Slow the macro shots so individual falling grains remain legible.
+const sceneTime=()=>state.time*(state.scene>=3 ? .78 : 1);
+let originalMaterial,sandMaterial;
 let renderer, composer, controls, scene, camera, points, metal, bloom, finish, uniforms, sculpture, environment;
 let gpuTimer,baseCamera,cameraMotion,temporalAA,sparkles,atlas;
 let last=performance.now(), statsTime=last, frameCount=0, journeyTime=0, noticeTimer, lost=false;
 let lastMotionPreference=reducedMotion.matches;
-const targetWeights = new THREE.Vector3(1,0,0);
 const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2(), hit = new THREE.Vector3();
 const plane = new THREE.Plane(new THREE.Vector3(0,0,1),0);
 const pointerTarget = new THREE.Vector3(100,100,100);
@@ -80,13 +89,16 @@ async function setup() {
     uTime:{value:0},uTurbulence:{value:state.turbulence},uAssembly:{value:state.assembly},
     uFocus:{value:state.focal},uAperture:{value:state.focus},uRoughness:{value:state.roughness},
     uGlint:{value:state.glint},uPixelRatio:{value:renderer.getPixelRatio()},uPalette:{value:0},
-    uDensity:{value:Math.pow(120000/state.count,.55)},uPointerStrength:{value:0},uInnerFlow:{value:defaults.innerFlow},uWeights:{value:new THREE.Vector3(1,0,0)},
+    uDensity:{value:Math.pow(120000/state.count,.55)},uPointerStrength:{value:0},uInnerFlow:{value:defaults.innerFlow},
+    uStudy:{value:0},uImpulses:{value:disturbances.impulses},uSandCoverage:{value:1},
     uLight:{value:key.position},uGlitterDensity:{value:Math.pow(10,defaults.glitter)},uLightCone:{value:.03},uObjectFromView:{value:new THREE.Matrix3()},uPointer:{value:pointerTarget.clone()},uSurface:{value:atlas.texture},uTriangles:{value:atlas.count}
   };
-  const material=new THREE.ShaderMaterial({uniforms,vertexShader:particleVertex,fragmentShader:particleFragment,
+  const makeMaterial=vertexShader=>new THREE.ShaderMaterial({uniforms,vertexShader,fragmentShader:particleFragment,
     transparent:true,depthWrite:false,depthTest:true,blending:THREE.AdditiveBlending});
-  points=new THREE.Points(makeParticles(state.count),material);points.geometry.setDrawRange(12000,state.count-12000);points.frustumCulled=false;scene.add(points);
-  sparkles=new THREE.Points(makeParticles(12000),material);sparkles.frustumCulled=false;sparkles.visible=false;scene.add(sparkles);
+  originalMaterial=makeMaterial(particleVertex);
+  sandMaterial=makeMaterial(sandVertex);
+  points=new THREE.Points(makeParticles(state.count),originalMaterial);points.geometry.setDrawRange(12000,state.count-12000);points.frustumCulled=false;scene.add(points);
+  sparkles=new THREE.Points(makeParticles(12000),originalMaterial);sparkles.frustumCulled=false;sparkles.visible=false;scene.add(sparkles);
   let drawnGrains=0;
   points.onAfterRender=()=>{drawnGrains=renderer.info.render.points;};
   sparkles.onAfterRender=()=>{state.drawnParticles=drawnGrains+renderer.info.render.points;};
@@ -117,23 +129,35 @@ async function setup() {
   renderer.setAnimationLoop(frame);
 }
 
+function updateProjection(){
+  camera.aspect=innerWidth/innerHeight;
+  // Widen the lens on phones to frame both sides of the ring.
+  camera.fov=innerWidth<700?(state.scene===4?78:64):46;
+  camera.updateProjectionMatrix();
+  baseCamera.aspect=camera.aspect;baseCamera.fov=camera.fov;baseCamera.updateProjectionMatrix();
+  // With a wider lens more grains contribute to each pixel. Compensate
+  // before bloom using the projected area relative to the desktop shot.
+  const scale=(innerHeight/900)*Math.tan(THREE.MathUtils.degToRad(23))/Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
+  uniforms.uSandCoverage.value=THREE.MathUtils.clamp(scale*scale,.12,1.4);
+}
 function resize() {
   if(!renderer)return;
-  camera.aspect=innerWidth/innerHeight;
-  // Preserve the entire subject on portrait screens instead of cropping it away.
-  camera.fov=innerWidth<700?64:46;camera.updateProjectionMatrix();
-  baseCamera.aspect=camera.aspect;baseCamera.fov=camera.fov;baseCamera.updateProjectionMatrix();
+  updateProjection();
   renderer.setSize(innerWidth,innerHeight);composer?.setSize(innerWidth,innerHeight);
 }
 
 function updateSceneLabels() {
-  $('scene-title').textContent=titles[state.scene];$('scene-description').textContent=descriptions[state.scene];
+  const study=studies[state.scene];
+  $('scene-title').textContent=study.title;$('scene-description').textContent=study.description;
+  $('hint').textContent=(study.gesture??'Move to disturb')+' · Drag to orbit';
+  document.querySelector('.panel-footnote').firstChild.textContent=(study.gesture??'Move through the field to disturb it')+'.';
   document.querySelectorAll('[data-scene]').forEach(button=>{
     const active=Number(button.dataset.scene)===state.scene;
     button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
   });
-  $('assembly-control').hidden=state.scene===0;
-  $('assemble').hidden=state.scene===0;
+  $('assembly-control').hidden=$('assemble').hidden=!study.assembly;
+  $('innerFlow').parentElement.hidden=state.scene!==0;
+  $('glitter').parentElement.hidden=state.scene!==1;
 }
 
 function selectScene(index) {
@@ -144,10 +168,21 @@ function selectScene(index) {
 }
 function switchScene() {
   state.scene=state.target;
-  targetWeights.set(state.scene===0?1:0,state.scene===1?1:0,state.scene===2?1:0);
-  uniforms.uWeights.value.copy(targetWeights);
+  uniforms.uStudy.value=state.scene;
+  state.assemblyTarget=null;
+  points.material=sparkles.material=state.scene>=3?sandMaterial:originalMaterial;
   metal.visible=state.scene===1;
-  controls.reset();cameraMotion.reset();updateSceneLabels();
+  resetView();updateSceneLabels();
+}
+function resetView(){
+  const study=studies[state.scene];
+  updateProjection();
+  controls.position0.fromArray(study.eye??[0,1,16]);
+  controls.minDistance=study.id==='crown'?1:7;
+  controls.reset();cameraMotion.reset();temporalAA.reset();
+  pointerTarget.set(100,100,100);uniforms.uPointer.value.copy(pointerTarget);
+  uniforms.uPointerStrength.value=0;
+  disturbances.reset();
 }
 function setSetting(name,value) {
   temporalAA?.reset();
@@ -212,7 +247,7 @@ function bindControls() {
     state.assemblyTarget=null;
     for(const [name,value] of Object.entries(defaults))setSetting(name,value);
     state.time=0;state.palette=0;$('palette').value='0';uniforms.uPalette.value=0;metal.material.color.setHex(0xbfa16a);
-    controls.reset();cameraMotion.reset();pointerTarget.set(100,100,100);uniforms.uPointer.value.copy(pointerTarget);uniforms.uPointerStrength.value=0;
+    resetView();
     notice('Study reset.');
   };
   $('capture').onclick=()=>{
@@ -221,21 +256,28 @@ function bindControls() {
     camera.clearViewOffset();
     $('stage').toBlob(blob=>{
       if(!blob){notice('Frame could not be saved. Please try again.');return;}
-      const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`aureole-${['current','relic','continuum'][state.scene]}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notice('Frame saved.');
+      const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`aureole-${studies[state.scene].id}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notice('Frame saved.');
     },'image/png');
   };
-  $('stage').addEventListener('pointermove',event=>{
+  function disturb(event){
     pointer.set(event.clientX/innerWidth*2-1,-event.clientY/innerHeight*2+1);
     raycaster.setFromCamera(pointer,camera);
+    if(state.scene>=3){
+      if(!state.paused&&(!event.buttons||event.type==='pointerdown'))disturbances.touch(raycaster.ray,sceneTime(),state.scene===4);
+      return;
+    }
     if(raycaster.ray.intersectPlane(plane,hit))pointerTarget.copy(hit);
-  });
+  }
+  $('stage').addEventListener('pointermove',disturb);
+  $('stage').addEventListener('pointerdown',disturb);
   $('stage').addEventListener('pointerleave',()=>pointerTarget.set(100,100,100));
   window.addEventListener('resize',resize);
   document.addEventListener('keydown',event=>{
     if(/INPUT|SELECT|TEXTAREA/.test(event.target.tagName))return;
     if(event.code==='Space' && event.target.tagName!=='BUTTON'){event.preventDefault();togglePause();}
     if(event.key.toLowerCase()==='h')cinema();
-    if(['1','2','3'].includes(event.key))selectScene(Number(event.key)-1);
+    const index=Number(event.key)-1;
+    if(studies[index])selectScene(index);
     if(event.key==='Escape'){if(document.body.classList.contains('cinema'))cinema(false);else if($('settings').classList.contains('open'))settings(false);}
   });
   reducedMotion.addEventListener('change',syncMotionPreference);
@@ -255,13 +297,13 @@ function frame(now) {
     else setSetting('assembly',next);
   }
   $('assemble').textContent=state.assembly>.5?'Disperse particles':'Assemble particles';
-  if(state.tour&&!state.paused&&journeyTime>22)selectScene((state.scene+1)%3);
+  if(state.tour&&!state.paused&&journeyTime>22)selectScene((state.scene+1)%studies.length);
   if(state.transition<1){
     const before=state.transition;state.transition=Math.min(1,state.transition+dt*.65);
     if(before<.5&&state.transition>=.5)switchScene();
     finish.uniforms.uFade.value=.12+.88*Math.abs(state.transition*2-1);
   }else finish.uniforms.uFade.value=1;
-  uniforms.uTime.value=state.time;
+  uniforms.uTime.value=sceneTime();
   if(!state.paused){
     uniforms.uPointer.value.lerp(pointerTarget,1-Math.exp(-dt*5));
     uniforms.uPointerStrength.value=THREE.MathUtils.damp(uniforms.uPointerStrength.value,pointerTarget.x<90?1:0,4,dt);
@@ -281,5 +323,5 @@ function frame(now) {
 
 // Diagnostic snapshot for reproducible browser checks and profiling;
 // step() advances paused simulation time by exact frames for temporal measurements.
-window.aureole={step:frames=>{state.time+=frames/60*state.speed;},get state(){return {...state,surfaceAtlasBytes:atlas?.bytes,modelTriangles:atlas?.count,particleAttributeBytes:points?Object.values(points.geometry.attributes).reduce((sum,attribute)=>sum+attribute.array.byteLength,0):null,weights:uniforms?.uWeights.value.toArray(),camera:camera?.position.toArray(),renderer:renderer?.getContext().getParameter(renderer.getContext().VERSION)};}};
+window.aureole={step:frames=>{state.time+=frames/60*state.speed;},get state(){return {...state,surfaceAtlasBytes:atlas?.bytes,modelTriangles:atlas?.count,particleAttributeBytes:points?Object.values(points.geometry.attributes).reduce((sum,attribute)=>sum+attribute.array.byteLength,0):null,weights:studies.map((_,i)=>Number(i===state.scene)),camera:camera?.position.toArray(),renderer:renderer?.getContext().getParameter(renderer.getContext().VERSION)};}};
 setup().catch(error=>{console.error(error);fatal(error.message||'WebGL could not start. Try enabling hardware acceleration in your browser.');});
