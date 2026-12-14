@@ -33,7 +33,6 @@ export class SandDisturbances {
 
 export const sandMotion=/* glsl */`
   uniform vec2 uImpulses[${slots}];
-  uniform float uSandCoverage;
 
   // Two fronts propagate away from each contact. Periodic distance on the
   // fountain closes the seam and lets the fronts meet on the opposite side.
@@ -171,9 +170,8 @@ export const sandMotion=/* glsl */`
     // the larger optical flakes. Reflect the key, rim and overhead light.
     float polish=optical?1.:smoothstep(.94,1.,a.w);
     float flash=spec+top+.5*rim;
-    vRadiance+=mix(shine,vec3(1.,.86,.62),.44)*polish*sqrt(g.gain)
-      *uGlint*flash/(1.+.26*flash)*(optical?1.5:3.4);
-    vRadiance*=uSandCoverage;
+    vRadiance+=polishedGlint(shine,polish,flash)*sqrt(g.gain)*(optical?1.5:3.4);
+    vRadiance*=uProjectedArea;
     splat(vec4(g.p,1.),a,optical);
   }
 `;

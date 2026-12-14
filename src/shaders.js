@@ -4,7 +4,7 @@ import { sandMotion } from './sand.js';
 // This is a finite-flake approximation, not a stochastic microfacet BRDF port.
 const grainFunctions = /* glsl */`
   uniform float uTime, uTurbulence, uAssembly, uFocus, uAperture, uRoughness;
-  uniform float uGlint, uPixelRatio, uPalette, uDensity, uPointerStrength, uInnerFlow;
+  uniform float uGlint, uPixelRatio, uPalette, uDensity, uPointerStrength, uInnerFlow, uProjectedArea;
   uniform int uStudy;
   uniform vec3 uLight, uPointer;
   uniform sampler2D uSurface;
@@ -59,19 +59,46 @@ const grainFunctions = /* glsl */`
     // Finite flake response; cap only extreme subpixel impulses for stability.
     return min(distribution*nl,10.);
   }
+  // Sparse polished facets in the dense pass fill in the smaller sparks
+  // between optical flakes. Limit each impulse before the bloom pass.
+  vec3 polishedGlint(vec3 tint,float polish,float flash){
+    return mix(tint,vec3(1.,.86,.62),.44)*polish*uGlint*flash/(1.+.26*flash);
+  }
 `;
 const originalMotion = /* glsl */`
+  vec3 currentNormal(float phase,float drift,float angle,float envelope,vec2 offset,vec4 flake){
+    // Differentiate the moving braid centerline before rotating the field.
+    float along=(phase-.5-drift)*24.;
+    float slope=1.4*PI*sin(phase*2.*PI)/24.;
+    vec2 radial=vec2(cos(angle),sin(angle));
+    vec2 tangent=radial*slope+vec2(-radial.y,radial.x)*(envelope*10./24.);
+    tangent.y*=1.35;
+    tangent.x+=.58*cos(along*.4);
+
+    // Roll a reflecting face around each lane. Ripples advect with the
+    // twists, so the highlights ride the stream as the light and eye move.
+    float roll=angle+.65*sin(along*1.26+angle)+dot(offset,vec2(.92,-.48));
+    roll+=.29*uInnerFlow*sin(2.85*along+angle+offset.x*6.);
+    vec2 face=vec2(cos(roll),sin(roll));
+    vec3 sheet=rotZ(.21)*normalize(vec3(-dot(face,tangent),face));
+    float phi=flake.x*2.*PI+uTime*(.18+.4*flake.y);
+    float z=flake.z*2.-1.;
+    vec3 tilt=vec3(sqrt(1.-z*z)*vec2(cos(phi),sin(phi)),z);
+    float loose=smoothstep(.29,.47,length(offset));
+    return normalize(sheet*(1.-.8*loose)+tilt*(.085+.31*flake.w+.55*loose));
+  }
+
   void main(){
-    vec3 uWeights=uStudy==0?vec3(1,0,0):(uStudy==1?vec3(0,1,0):vec3(0,0,1));
     uint id=uint(gl_VertexID)+4217u;
     vec4 aSeed=seed(id),shapeSeed=seed(id+104729u);
     bool bokehFlake=gl_VertexID<12000;
+    bool foreground=bokehFlake && aSeed.w>.65;
     float t=uTime;
     float lane=floor(aSeed.y*11.);
     vec3 p,aNormal=vec3(0.,0.,1.);
     float release=0.;
     mat3 spin=rotY(t*.055)*rotZ(.1);
-    if(uWeights.x>.5){
+    if(uStudy==0){
     // Inner flow: grain speed varies smoothly across each lane, so neighbouring
     // layers slide past one another as currents inside the overall stream.
     vec2 offset=vec2((aSeed.z-.5)*.65,(aSeed.w-.5)*.7);
@@ -96,9 +123,10 @@ const originalMotion = /* glsl */`
     flow+=curl(flow*.55+vec3(-t*.12,0.,t*.03))*uTurbulence*.55;
     flow+=curl(flow*1.7+vec3(-t*.37,t*.05,0.))*uInnerFlow*.16;
     // Sparse foreground flakes share the flow but extend well beyond its focus plane.
-    if(bokehFlake && aSeed.w>.65) flow.z+=(aSeed.w-.65)*16.;
+    if(foreground) flow.z+=(aSeed.w-.65)*16.;
     p=flow;
-    }else if(uWeights.y>.5){
+    aNormal=currentNormal(phase,drift,angle,envelope,offset,shapeSeed);
+    }else if(uStudy==1){
     vec3 surfacePosition;
     modelSurface(shapeSeed,surfacePosition,aNormal);
     float boundary=(surfacePosition.x+3.6)/7.2;
@@ -120,8 +148,12 @@ const originalMotion = /* glsl */`
     float azimuth=aSeed.y*PI*2.+t*(.08+aSeed.z*.1);
     float nz=aSeed.z*2.-1.;
     vec3 randomNormal=vec3(sqrt(1.-nz*nz)*cos(azimuth),sqrt(1.-nz*nz)*sin(azimuth),nz);
-    vec3 surfaceNormal=spin*normalize(aNormal+randomNormal*.4);
-    vec3 normal=normalize(mix(randomNormal,surfaceNormal,uWeights.y*(1.-release)));
+    vec3 normal=normalize(randomNormal);
+    if(uStudy==0&&!foreground)normal=aNormal;
+    if(uStudy==1){
+      vec3 surfaceNormal=spin*normalize(aNormal+randomNormal*.4);
+      normal=normalize(mix(randomNormal,surfaceNormal,1.-release));
+    }
     if(dot(normal,viewDir)<0.) normal=-normal;
     vec3 lightDir=normalize(uLight-world.xyz);
     float spec=facet(normal,lightDir,viewDir,uRoughness);
@@ -131,7 +163,21 @@ const originalMotion = /* glsl */`
     vec3 base=colorIndex<.67?gold:(colorIndex<.88?red:jade);
     if(uPalette>.5 && uPalette<1.5) base=mix(vec3(.65,.3,.07),vec3(1.,.78,.4),aSeed.y);
     if(uPalette>1.5) base=mix(vec3(.06,.25,.45),vec3(.65,.85,1.),aSeed.y);
-    base=mix(base,vec3(1.,.6,.19),uWeights.z*.8);
+    if(uStudy==2)base=mix(base,vec3(1.,.6,.19),.8);
+    if(uStudy==0){
+      float overhead=facet(normal,normalize(vec3(.13,1.,-.83)),viewDir,uRoughness);
+      vec3 shine=mix(base,vec3(1.,.83,.53),.045);
+      float flash=spec+overhead+.5*rim;
+      vec3 reflection=shine*(spec+.58*overhead)+vec3(.025,.56,.48)*rim*.67;
+      vec3 body=base*(.085+.12*max(dot(normal,lightDir),0.));
+      float contrast=mix(.36,1.,smoothstep(.12,2.,flash));
+      vRadiance=(body+contrast*uGlint*reflection/(1.+.12*flash))*(bokehFlake?4.5:uDensity*2.85);
+      float polish=bokehFlake?1.:smoothstep(.965,1.,shapeSeed.y);
+      vRadiance+=polishedGlint(shine,polish,flash)*(bokehFlake?1.4:4.2);
+      vRadiance*=mix(.45,1.,min(1.,sqrt(uProjectedArea)));
+      splat(world,aSeed,bokehFlake);
+      return;
+    }
     float diffuse=.14+.3*max(dot(normal,lightDir),0.);
     float fresnel=.7+.3*pow(1.-max(dot(viewDir,normal),0.),5.);
     vRadiance=base*diffuse+mix(base,vec3(1.,.72,.3),.22)*spec*fresnel*uGlint*.8;
@@ -139,10 +185,10 @@ const originalMotion = /* glsl */`
     // Surface grains overlap much more than the free-flowing cloud. Keep their
     // aggregate reflection subdued while sparse flakes retain bright glints.
     float attachedGain=bokehFlake?.10:.06;
-    float opticalGain=bokehFlake?mix(3.2,7.,1.-uWeights.y):uDensity*1.4;
-    vRadiance*=opticalGain*(uWeights.x*.85+uWeights.y*mix(attachedGain,.65,release)+uWeights.z*.5);
+    float opticalGain=bokehFlake?(uStudy==1?3.2:7.):uDensity*1.4;
+    vRadiance*=opticalGain*(uStudy==1?mix(attachedGain,.65,release):.5);
     // Grains that have settled onto the solid hand over to its glint BRDF.
-    vRadiance*=mix(1.,smoothstep(0.,.25,release),uWeights.y);
+    if(uStudy==1)vRadiance*=smoothstep(0.,.25,release);
     splat(world,aSeed,bokehFlake);
   }
 `;
@@ -159,6 +205,7 @@ const grainSplat = /* glsl */`
       focusDistance-=10.*(1.-smoothstep(2.,11.,length(cameraPosition)))*uFocus/15.;
     }
     float coc=abs(distanceToCamera-focusDistance)/distanceToCamera*uAperture*70.*uPixelRatio;
+    if(uStudy==0&&!bokehFlake)coc*=.78;
     if(uStudy>=3){
       coc*=bokehFlake?.32:.16;
       if(bokehFlake)core=min(core,2.6*uPixelRatio);
@@ -171,9 +218,9 @@ const grainSplat = /* glsl */`
     // cover 1, 2 or 4 pixels as it moves and its energy would blink, then pulse
     // through bloom. A 4 px minimum footprint keeps the integrated energy steady.
     float diameter=clamp(sqrt(core*core+coc*coc),bokehFlake?4.*uPixelRatio:1.,bokehFlake?48.:2.5*uPixelRatio);
-    // Fast sand crosses several pixels per frame. Spread bright glints over
-    // more samples so crossing a pixel boundary doesn't pulse the bloom.
-    if(uStudy>=3&&!bokehFlake){
+    // Spread bright glints over more samples so crossing a pixel boundary
+    // doesn't pulse the bloom on the moving ribbons and falling sand.
+    if((uStudy==0||uStudy>=3)&&!bokehFlake){
       float intensity=max(vRadiance.r,max(vRadiance.g,vRadiance.b));
       diameter=max(diameter,2.1+1.7*smoothstep(.35,3.,intensity));
     }

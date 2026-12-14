@@ -90,7 +90,7 @@ async function setup() {
     uFocus:{value:state.focal},uAperture:{value:state.focus},uRoughness:{value:state.roughness},
     uGlint:{value:state.glint},uPixelRatio:{value:renderer.getPixelRatio()},uPalette:{value:0},
     uDensity:{value:Math.pow(120000/state.count,.55)},uPointerStrength:{value:0},uInnerFlow:{value:defaults.innerFlow},
-    uStudy:{value:0},uImpulses:{value:disturbances.impulses},uSandCoverage:{value:1},
+    uStudy:{value:0},uImpulses:{value:disturbances.impulses},uProjectedArea:{value:1},
     uLight:{value:key.position},uGlitterDensity:{value:Math.pow(10,defaults.glitter)},uLightCone:{value:.03},uObjectFromView:{value:new THREE.Matrix3()},uPointer:{value:pointerTarget.clone()},uSurface:{value:atlas.texture},uTriangles:{value:atlas.count}
   };
   const makeMaterial=vertexShader=>new THREE.ShaderMaterial({uniforms,vertexShader,fragmentShader:particleFragment,
@@ -138,7 +138,7 @@ function updateProjection(){
   // With a wider lens more grains contribute to each pixel. Compensate
   // before bloom using the projected area relative to the desktop shot.
   const scale=(innerHeight/900)*Math.tan(THREE.MathUtils.degToRad(23))/Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
-  uniforms.uSandCoverage.value=THREE.MathUtils.clamp(scale*scale,.12,1.4);
+  uniforms.uProjectedArea.value=THREE.MathUtils.clamp(scale*scale,.12,1.4);
 }
 function resize() {
   if(!renderer)return;

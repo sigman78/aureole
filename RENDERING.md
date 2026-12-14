@@ -18,6 +18,12 @@ Current: moving, braided three-dimensional particle ribbons, pointer disturbance
 Relic: the locally served Stanford dragon with metallic shading and surface-sampled particle assembly/dissolution. The earlier knot comp remains a visual reference; model attribution and license are in public/models/.
 Continuum: recursive tetrahedral edges sampled with grains; progressive formation and breakup.
 
+### Current reflections
+
+Each ribbon has a shared reflecting face. The shader differentiates the moving centerline before turbulence, then rolls a perpendicular normal around the tangent. Small ripples travel with the braid. Each flake adds a persistent tilt, with wider variation at the edges. The loose foreground flakes keep their independent orientations and large bokeh footprints.
+
+The key, rim and overhead light create bands of reflection along the curves. Current shares the polished flake highlights and wider sampling of intense glints with the sand studies. Glint strength scales both reflections and small sparks, leaving the underlying color visible at zero.
+
 ### Slipface and Crown
 
 Both scenes use the same GPU seeds, optical flake pass, HDR compositing and controls as the first three studies. The sand vertex shader in `src/sand.js` samples a surface in motion. Closely packed flakes share a local slope with a small independent tilt. As they separate, their own rotating normals dominate. The key, cool rim and overhead light produce highlights that follow the viewing angle. A small subset of polished grains puts fine glints between the larger optical flakes.

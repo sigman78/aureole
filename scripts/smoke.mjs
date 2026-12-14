@@ -2,7 +2,6 @@ import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { mkdir, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 
 const server=await createServer({server:{host:'127.0.0.1',port:5174,strictPort:true}});
 await server.listen();
@@ -71,24 +70,50 @@ try {
   assert.notDeepEqual(matte,glitter,'Glint control changes the rendered image');
   await page.locator('#reset').click();await page.locator('#close-settings').click();
   // Compare at identical simulation times with the jitter and camera disabled.
-  // A single contact must still affect the field after the pointer leaves.
   await page.locator('#antialias').evaluate(el=>el.click());
+  const frame=async()=>{
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    const png=await page.screenshot({style:'#notice,#restore{visibility:hidden!important}'});
+    // Compare the rendered light distribution. Tiny rounding differences in
+    // a few color channels can change the hash of an otherwise identical PNG.
+    return page.evaluate(async data=>{
+      const image=await createImageBitmap(await (await fetch('data:image/png;base64,'+data)).blob());
+      const ctx=new OffscreenCanvas(144,90).getContext('2d');
+      ctx.imageSmoothingQuality='high';
+      ctx.drawImage(image,0,0,144,90);
+      image.close();
+      const pixels=ctx.getImageData(0,0,144,90).data;
+      return Array.from({length:144*90},(_,i)=>.2126*pixels[4*i]+.7152*pixels[4*i+1]+.0722*pixels[4*i+2]);
+    },png.toString('base64'));
+  };
+  const difference=(a,b)=>a.reduce((sum,v,i)=>sum+Math.abs(v-b[i]),0)/a.length;
+  await page.keyboard.press('1');
+  await page.keyboard.press('h');
+  const litCurrent=await frame();
+  await slider('glint',0);
+  const matteCurrent=await frame();
+  assert(litCurrent.filter(v=>v>100).length>matteCurrent.filter(v=>v>100).length*2,'Glints add bright highlights to Current');
+  await slider('glint',2.2);
+  await slider('roughness',.65);
+  assert(difference(await frame(),litCurrent)>1,'Current responds to flake roughness');
+  await slider('roughness',.28);
+  await slider('light',6);
+  assert(difference(await frame(),litCurrent)>1,'Moving the key light changes Current');
+  await page.locator('#reset').evaluate(el=>el.click());
+  assert(difference(await frame(),litCurrent)<.01,'Current restores the same reflections when reset');
+  await page.keyboard.press('h');
+  // A single contact must still affect the field after the pointer leaves.
   for(const [key,name,y] of [['4','Slipface',.42],['5','Crown',.7]]){
     await page.keyboard.press(key);
     assert.equal((await snapshot()).scene,Number(key)-1);
     assert.equal(await page.locator('#scene-title').textContent(),name);
     assert(await page.locator('#assemble').evaluate(el=>el.hidden));
-    const frame=async()=>{
-      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-      const png=await page.screenshot({style:'#notice,#restore{visibility:hidden!important}'});
-      return createHash('sha256').update(png).digest('hex');
-    };
     await page.keyboard.press('h');
     await page.locator('#reset').evaluate(el=>el.click());
     const start=await frame();
     await page.evaluate(()=>window.aureole.step(55));
     const unperturbed=await frame();
-    assert.notDeepEqual(start,unperturbed,name+' moves with simulation time');
+    assert(difference(start,unperturbed)>1,name+' moves with simulation time');
     await page.evaluate(y=>{
       document.querySelector('#reset').click();
       const stage=document.querySelector('#stage'),pause=document.querySelector('#pause');
@@ -99,12 +124,12 @@ try {
       window.aureole.step(55);
     },y);
     const disturbed=await frame();
-    assert.notDeepEqual(disturbed,unperturbed,name+' responds to a brush');
-    assert.deepEqual(await frame(),disturbed,name+' holds still while paused');
+    assert(difference(disturbed,unperturbed)>.1,name+' responds to a brush');
+    assert(difference(await frame(),disturbed)<.01,name+' holds still while paused');
     await slider('glint',0);
-    assert.notDeepEqual(await frame(),disturbed,name+' has specular reflections');
+    assert(difference(await frame(),disturbed)>1,name+' has specular reflections');
     await page.locator('#reset').evaluate(el=>el.click());
-    assert.deepEqual(await frame(),start,name+' resets the view and clears disturbances');
+    assert(difference(await frame(),start)<.01,name+' resets the view and clears disturbances');
     await page.keyboard.press('h');
     const [saved]=await Promise.all([page.waitForEvent('download'),page.locator('#capture').click()]);
     assert.equal(saved.suggestedFilename(),'aureole-'+name.toLowerCase()+'.png');

@@ -46,7 +46,7 @@ The smoke test starts its own Vite server on port 5174 and reuses installed Micr
 
 ## Scenes and controls
 
-- **Current:** braided particle streams, three-dimensional turbulence, foreground bokeh and pointer repulsion.
+- **Current** follows braided particle streams. Reflections travel along the twists and break into independent glints at the edges. Pause and orbit, or move the key light to see the highlights shift.
 - **Relic:** Stanford dragon with particles sampled from its actual surface. Assembly reveals the solid while particles converge onto it; dispersal removes the solid and sends flakes into a wake.
 - **Continuum:** recursive tetrahedral lattice made from granular edges, with assembly/dispersal and slow rotation.
 - **Slipface** follows a dune as its edge gives way. Sweep the pointer along the ridge or tap it to release a cascade.
